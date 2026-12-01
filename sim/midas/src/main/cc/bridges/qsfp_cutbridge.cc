@@ -81,3 +81,61 @@ void qsfp_cutbridge_t::tick() {
           garbage_rx_cnt);
 #endif
 }
+
+// Print the cut counters once at the end of the run, as one parseable line per
+// cut bridge:
+//   QSFP_CUT_STATS,<channel>,<input_tokens>,<output_tokens>,<from_host_fire_count>,<to_host_fire_count>,
+//                  <garbage_rx_cnt>,<assert_from_host_eq>,<assert_to_host_eq>
+// input/output_tokens count target-cycle tokens received from / sent to the
+// peer FPGA (one per target cycle per direction, including the initial
+// +batch-size tokens). The registers are 64-bit counters read through the
+// 32-bit control bus, so values above 2^32 wrap.
+void qsfp_cutbridge_t::finish() {
+  fprintf(stdout,
+          "QSFP_CUT_STATS,%d,%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64
+          ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 "\n",
+          CHANNEL,
+          (uint64_t)read(mmio_addrs.input_tokens),
+          (uint64_t)read(mmio_addrs.output_tokens),
+          (uint64_t)read(mmio_addrs.from_host_fire_count),
+          (uint64_t)read(mmio_addrs.to_host_fire_count),
+          (uint64_t)read(mmio_addrs.garbage_rx_cnt),
+          (uint64_t)read(mmio_addrs.assert_from_host_eq),
+          (uint64_t)read(mmio_addrs.assert_to_host_eq));
+
+  // Synchronization counters, in host (bridge clock) cycles, one parseable line
+  // per cut bridge:
+  //   QSFP_SYNC_STATS,<channel>,<running>,<in_fire>,<in_starved>,<in_wait_out>,<target_busy>,<out_blocked>
+  // running = in_fire + in_starved + in_wait_out + target_busy; out_blocked
+  // overlaps them. in_fire is the number of target cycles, so running / in_fire
+  // is host cycles per target cycle and in_starved / running is the fraction of
+  // time spent waiting on the peer FPGA. See CutBoundaryBridge.scala for the
+  // definitions.
+#define SYNC_COUNTER(name)                                                     \
+  read_counter64(mmio_addrs.sync_##name##_cycles_lo,                           \
+                 mmio_addrs.sync_##name##_cycles_hi)
+  fprintf(stdout,
+          "QSFP_SYNC_STATS,%d,%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64
+          ",%" PRIu64 ",%" PRIu64 "\n",
+          CHANNEL,
+          SYNC_COUNTER(running),
+          SYNC_COUNTER(in_fire),
+          SYNC_COUNTER(in_starved),
+          SYNC_COUNTER(in_wait_out),
+          SYNC_COUNTER(target_busy),
+          SYNC_COUNTER(out_blocked));
+#undef SYNC_COUNTER
+  fflush(stdout);
+}
+
+uint64_t qsfp_cutbridge_t::read_counter64(uint64_t lo_addr, uint64_t hi_addr) {
+  uint32_t hi = read(hi_addr);
+  for (;;) {
+    uint32_t lo = read(lo_addr);
+    uint32_t hi2 = read(hi_addr);
+    if (hi2 == hi) {
+      return ((uint64_t)hi << 32) | lo;
+    }
+    hi = hi2;
+  }
+}

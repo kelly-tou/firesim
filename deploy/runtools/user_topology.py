@@ -744,6 +744,31 @@ class UserTopologies:
         self.fireaxe_topology_config(hwdb_entries, edges, slotid_to_pidx, mode)
 
 
+    def _fireaxe_radiance_2sm_memcompute_xb10(self, model: str) -> None:
+        """2-SM memory / compute split with memory-model counters (MemCounters), one pair of builds per
+        FASED memory model: compute side (both SMs, xb10_radiance_2sm_memcompute_<model>_part0) in sim
+        slot 0, memory side (xb10_radiance_2sm_memcompute_<model>_base) in sim slot 1, one QSFP cable
+        port 0 to port 0, FireAxe fast mode."""
+        # FASED exists only on the base FPGA: Golden Gate produces byte-identical compute-side outputs (Verilog,
+        # partition headers, peer2peer config, XDC) for both memory models, so both topologies share the DDR
+        # recipe's compute-side bitstream.
+        hwdb_entries = {
+            0: "xb10_radiance_2sm_memcompute_ddr_part0",
+            1: f"xb10_radiance_2sm_memcompute_{model}_base",
+        }
+        slotid_to_pidx = [0, 1]
+        edges = [FireAxeEdge(FireAxeNodeBridgePair(0, 0), FireAxeNodeBridgePair(1, 0))]
+        mode = PartitionMode.FAST_MODE
+        self.fireaxe_topology_config(hwdb_entries, edges, slotid_to_pidx, mode)
+
+    def fireaxe_radiance_2sm_memcompute_ddr_xb10_config(self) -> None:
+        """DDR3 FR-FCFS memory model (stock FireSim, 8 GiB XB-10 organization)."""
+        self._fireaxe_radiance_2sm_memcompute_xb10("ddr")
+
+    def fireaxe_radiance_2sm_memcompute_hbm_xb10_config(self) -> None:
+        """HBM2 quad-channel FR-FCFS memory model."""
+        self._fireaxe_radiance_2sm_memcompute_xb10("hbm")
+
     def fireaxe_radiance_4sm_memcompute_xb10_config(self) -> None:
         """Memory / compute split of the 4-SM HBM target (FireSimRadianceHBMConfig): all four SMs (hwdb
         xb10_radiance_4sm_memcompute_sms) in sim slot 0, the memory system (Rocket, split L2,

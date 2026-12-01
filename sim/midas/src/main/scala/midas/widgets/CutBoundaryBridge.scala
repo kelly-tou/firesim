@@ -255,7 +255,7 @@ abstract class CutBoundaryBridgeModule(
     when(hPort.toHost.hValid && hPort.toHost.hReady) {
       toHostFireCnt := toHostFireCnt + 1.U
     }
-    when(hPort.fromHost.hValid && hPort.fromHost.hValid) {
+    when(hPort.fromHost.hValid && hPort.fromHost.hReady) {
       fromHostFireCnt := fromHostFireCnt + 1.U
     }
 
@@ -298,6 +298,36 @@ abstract class CutBoundaryBridgeModule(
       }
     }
     attach(garbageCnt, "garbage_rx_cnt", ReadOnly)
+
+    // Synchronization counters, in host (bridge clock) cycles, for modelling FireAxe simulation rate. Once the
+    // initial tokens are in, every host cycle falls in exactly one of the first four input-side classes:
+    //   in_fire    : an input token is handed to the target (one per target cycle)
+    //   in_starved : the target can take an input token, but none has arrived from the peer FPGA
+    //   in_wait_out: a peer token is waiting, but the target has not yet produced this cycle's output token
+    //   target_busy: the target cannot take an input token (its input channel is full)
+    // out_blocked overlaps them: the target has an output token but the link side cannot accept it.
+    // The registers read by the driver are updated only when an input token is handed over, so they stop at the
+    // last token exchange and exclude the idle tail after the simulation halts. Read as _lo/_hi 32-bit halves.
+    val syncRunning   = initSimulatorDone
+    val syncInReady   = hPort.fromHost.hReady
+    val syncPeerValid = tokenInQueue.io.deq.valid
+    val syncEvents    = Seq(
+      "sync_running_cycles"     -> syncRunning,
+      "sync_in_fire_cycles"     -> (syncRunning && enqTokenFire.fire()),
+      "sync_in_starved_cycles"  -> (syncRunning && syncInReady && !syncPeerValid),
+      "sync_in_wait_out_cycles" -> (syncRunning && syncInReady && syncPeerValid && outputTokens < inputTokens),
+      "sync_target_busy_cycles" -> (syncRunning && !syncInReady),
+      "sync_out_blocked_cycles" -> (syncRunning && hPort.toHost.hValid && !tokenOutQueue.io.enq.ready),
+    )
+    syncEvents.foreach { case (name, inc) =>
+      val live     = RegInit(0.U(64.W))
+      val reported = RegInit(0.U(64.W))
+      val next     = live + inc.asUInt
+      live := next
+      when(enqTokenFire.fire()) { reported := next }
+      attach(reported(31, 0), s"${name}_lo", ReadOnly)
+      attach(reported(63, 32), s"${name}_hi", ReadOnly)
+    }
 
     // queue to tokenAggregator
     tokenAggregator.io.fromHost <> cutInQueue.io.deq

@@ -23,6 +23,20 @@ struct PCIMCUTBOUNDARYBRIDGEMODULE_struct {
   uint64_t cur_init_tokens;
   uint64_t comb_init_tokens;
   uint64_t garbage_rx_cnt;
+  // Synchronization counters (CutBoundaryBridge.scala), 64-bit values as 32-bit
+  // halves.
+  uint64_t sync_running_cycles_lo;
+  uint64_t sync_running_cycles_hi;
+  uint64_t sync_in_fire_cycles_lo;
+  uint64_t sync_in_fire_cycles_hi;
+  uint64_t sync_in_starved_cycles_lo;
+  uint64_t sync_in_starved_cycles_hi;
+  uint64_t sync_in_wait_out_cycles_lo;
+  uint64_t sync_in_wait_out_cycles_hi;
+  uint64_t sync_target_busy_cycles_lo;
+  uint64_t sync_target_busy_cycles_hi;
+  uint64_t sync_out_blocked_cycles_lo;
+  uint64_t sync_out_blocked_cycles_hi;
 };
 
 class pcim_cutbridge_t final : public streaming_bridge_driver_t {

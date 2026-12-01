@@ -23,6 +23,7 @@ case class FirstReadyFCFSConfig(
 class FirstReadyFCFSMMRegIO(val cfg: FirstReadyFCFSConfig) extends BaseDRAMMMRegIO(cfg) {
   val schedulerWindowSize   = Input(UInt(log2Ceil(cfg.schedulerWindowSize).W))
   val transactionQueueDepth = Input(UInt(log2Ceil(cfg.transactionQueueDepth).W))
+  val cmdCounters           = if (cfg.params.dramCmdCounters) Some(Output(new DRAMCommandCounters)) else None
 
   val registers = dramBaseRegisters ++ Seq(
     (schedulerWindowSize  -> RuntimeSetting(
@@ -294,4 +295,14 @@ class FirstReadyFCFSModel(cfg: FirstReadyFCFSConfig)(implicit p: Parameters)
   }
 
   io.mmReg.rankPower := VecInit(powerStats)
+
+  io.mmReg.cmdCounters.foreach { out =>
+    val cmdCounter = Module(new DRAMCommandCounter)
+    cmdCounter.io.rowCmd     := selectedCmd
+    cmdCounter.io.colCmd     := selectedCmd
+    // Refresh PREs come from the refresh unit (second branch of the command priority chain above)
+    cmdCounter.io.refreshPRE := !refreshUnit.suggestREF && refreshUnit.suggestPRE
+    cmdCounter.io.autoPRE    := casAutoPRE
+    out                      := cmdCounter.io.counts
+  }
 }

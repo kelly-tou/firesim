@@ -67,6 +67,9 @@ case class BaseParams(
   xactionCounters:    Boolean = true,  // Numbers of read and write AXI4 xactions
   beatCounters:       Boolean = false, // Numbers of read and write beats in AXI4 xactions
   targetCycleCounter: Boolean = false, // Redundant in a full simulator; useful for testing
+  // 64-bit counts of issued DRAM commands (ACT, demand / refresh / auto PRE, CAS-R, CAS-W, REFab, REFSB),
+  // per channel. FR-FCFS (DDR3) and HBM models only; see DRAMCommandCounters in DramCommon.scala.
+  dramCmdCounters:    Boolean = false,
 
   // Number of xactions in flight in a given cycle. Bin N contains the range
   // (occupancyHistograms[N-1], occupancyHistograms[N]]
@@ -249,6 +252,13 @@ class FASEDMemoryTimingModel(completeConfig: firesim.lib.bridges.CompleteConfig,
   // Begin: Implementation of UsesHostDRAM
   val hostWidthBytes   = p(MemNastiKey).dataBits / 8
   val targetWidthBytes = p(NastiKey).dataBits / 8
+  // The xbar's other slave is this bridge's host-DRAM path, which FPGATop gives the address range of the whole memory
+  // region, i.e. every bridge sharing it (Radiance's region ports together span more than any one port's AXI width).
+  // That range isn't known here, so put the error device above any physical address.
+  private def errorDeviceBase: BigInt = {
+    val top = (cfg.targetAddressSpace.map(a => a.base + a.mask + 1) :+ (BigInt(1) << 56)).max
+    BigInt(1) << log2Ceil(top)
+  }
   val memoryMasterNode = if (hostWidthBytes == targetWidthBytes) {
     toHostDRAMNode
   } else {
@@ -257,7 +267,7 @@ class FASEDMemoryTimingModel(completeConfig: firesim.lib.bridges.CompleteConfig,
     val error = LazyModule(
       new TLError(
         DevNullParams(
-          Seq(AddressSet(BigInt(1) << p(NastiKey).addrBits, 0xff)),
+          Seq(AddressSet(errorDeviceBase, 0xff)),
           maxAtomic   = 1,
           maxTransfer = p(HostMemChannelKey).maxXferBytes,
         ),
@@ -574,7 +584,8 @@ class FASEDMemoryTimingModel(completeConfig: firesim.lib.bridges.CompleteConfig,
 
       attachIO(readRanges, "readRanges_")
       attachIO(writeRanges, "writeRanges_")
-      attach(numRanges, "numRanges", ReadOnly)
+      // Looked up by name (the driver struct is empty), like rrespError below
+      attach(numRanges, "numRanges", ReadOnly, substruct = false)
     }
 
     val rrespError = RegEnable(toHostDRAM.r.bits.resp, 0.U, toHostDRAM.r.bits.resp =/= 0.U && toHostDRAM.r.fire)
